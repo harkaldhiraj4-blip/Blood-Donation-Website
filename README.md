@@ -24,3 +24,10 @@ Demo Donor Sign-In:
 ```powershell
 python -m unittest discover -s tests -v
 ```
+
+## Deploy on Render (Free)
+1. Push this project to a GitHub repository.
+2. In Render, choose **New +** → **Blueprint**, connect the repository, and apply the configuration from `render.yaml`.
+3. Wait for the deploy to finish, then open the service URL shown in the Render dashboard.
+
+The free web service may spin down when idle, so the first request after inactivity can take a little longer. This app uses SQLite, and the free service's local filesystem is ephemeral: data entered into the app can be lost when Render restarts or redeploys it. Use this free deployment for demos/testing only, not for real donor or patient data.
