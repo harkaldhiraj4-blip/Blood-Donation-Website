@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="crimson">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PulseConnect — Blood Donation &amp; Blood Bank Network</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="#request-section" class="brand" data-nav="request">
+        <span class="brand-drop" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+            <path d="M12 2.2C12 2.2 5 10.1 5 15a7 7 0 0 0 14 0c0-4.9-7-12.8-7-12.8zm0 17.3a4.5 4.5 0 0 1-4.5-4.5c0-1.9 1.6-4.7 4.5-8.4 2.9 3.7 4.5 6.5 4.5 8.4a4.5 4.5 0 0 1-4.5 4.5z"/>
+          </svg>
+        </span>
+        <div>
+          <span class="brand-name">PulseConnect</span>
+          <span class="brand-sub">Donors &amp; Blood Banks</span>
+        </div>
+      </a>
+
+      <nav class="nav-tabs" aria-label="Primary sections">
+        <button class="nav-pill active" data-tab="request">Request Blood</button>
+        <button class="nav-pill" data-tab="donor">Donor Card &amp; Sign In</button>
+        <button class="nav-pill" data-tab="banks">Blood Banks &amp; Feed</button>
+      </nav>
+
+      <div class="topbar-actions">
+        <span id="dbStatusBadge" class="db-pill" title="Connected to SQLite database">DB: Connecting...</span>
+        <div class="theme-picker" title="Customize platform palette">
+          <span class="theme-label">Theme</span>
+          <button class="swatch active" data-set-theme="crimson" style="--swatch:#C81E32" aria-label="Crimson theme"></button>
+          <button class="swatch" data-set-theme="coral" style="--swatch:#E85D4A" aria-label="Coral theme"></button>
+          <button class="swatch" data-set-theme="teal" style="--swatch:#0F766E" aria-label="Clinical Teal theme"></button>
+          <button class="swatch" data-set-theme="plum" style="--swatch:#881337" aria-label="Deep Plum theme"></button>
+        </div>
+        <button id="authStatusBtn" class="btn btn-outline btn-sm">Donor Sign In</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="hero">
+    <div class="container hero-grid">
+      <div class="hero-copy">
+        <span class="eyebrow">
+          <span class="pulse-dot"></span> Real-Time Area Matching · Donors + Blood Banks
+        </span>
+        <h1>Every drop counts, matched to your exact neighborhood.</h1>
+        <p class="hero-lead">
+          Request blood for a patient or hospital to automatically fetch eligible voluntary donors and connected blood banks nearby — with one-tap direct calling.
+        </p>
+        <div class="hero-cta-row">
+          <button class="btn btn-primary" data-jump-tab="request">Request Blood Now</button>
+          <button class="btn btn-soft" data-jump-tab="donor">Volunteer Donor Sign In &amp; Add Info</button>
+        </div>
+      </div>
+
+      <div class="hero-stats" id="statsPanel">
+        <div class="stat-tile">
+          <span class="stat-value" id="statActiveDonors">--</span>
+          <span class="stat-label">Available Donors</span>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-value" id="statBanks">--</span>
+          <span class="stat-label">Connected Blood Banks</span>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-value" id="statUnits">--</span>
+          <span class="stat-label">Verified Units in Stock</span>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-value" id="statRequests">--</span>
+          <span class="stat-label">Open Blood Requests</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <main class="container main-workspace">
+    <!-- ================================================================ -->
+    <!-- TAB 1: BLOOD REQUEST CARD + AUTO NEARBY DONOR & BANK MATCHING    -->
+    <!-- ================================================================ -->
+    <section id="tab-request" class="tab-panel active">
+      <div class="split-layout">
+        <!-- Blood Request Card -->
+        <div class="card card-elevated">
+          <div class="card-header">
+            <div>
+              <span class="card-kicker">Emergency &amp; Scheduled</span>
+              <h2>Blood Request Card</h2>
+            </div>
+            <div class="segmented" role="group" aria-label="Requester type">
+              <button type="button" class="seg-btn active" data-requester="Patient">Patient</button>
+              <button type="button" class="seg-btn" data-requester="Hospital">Hospital</button>
+            </div>
+          </div>
+
+          <form id="bloodRequestForm" class="form-grid">
+            <input type="hidden" id="reqType" value="Patient" />
+            <input type="hidden" id="reqLat" />
+            <input type="hidden" id="reqLng" />
+
+            <div class="field">
+              <label for="reqPatientName">Patient Name *</label>
+              <input type="text" id="reqPatientName" placeholder="Enter patient full name" required />
+            </div>
+
+            <div class="field">
+              <label for="reqHospitalName" id="reqHospitalLabel">Hospital Name (Optional)</label>
+              <input type="text" id="reqHospitalName" placeholder="Enter hospital name" />
+            </div>
+
+            <div class="field field-full">
+              <label>Blood Group Needed *</label>
+              <div class="bg-selector" id="reqBgSelector">
+                {% for bg in blood_groups %}
+                <button type="button" class="bg-pill{% if bg == 'O+' %} active{% endif %}" data-bg="{{ bg }}">{{ bg }}</button>
+                {% endfor %}
+              </div>
+              <input type="hidden" id="reqBloodGroup" value="O+" />
+            </div>
+
+            <div class="field field-full">
+              <label for="reqLocation">Patient / Hospital Location *</label>
+              <div class="input-with-action">
+                <input type="text" id="reqLocation" list="knownLocationsList" placeholder="Enter patient or hospital area / city" required />
+                <button type="button" id="reqGpsBtn" class="btn btn-soft btn-sm">Use GPS</button>
+              </div>
+              <small class="hint" id="reqLocationHint">Automatically matches donors &amp; blood banks near this area.</small>
+            </div>
+
+            <div class="field">
+              <label for="reqRadius">Search Radius: <strong id="reqRadiusVal">35 km</strong></label>
+              <input type="range" id="reqRadius" min="5" max="100" step="5" value="35" />
+            </div>
+
+            <div class="field">
+              <label for="reqUrgency">Urgency Level</label>
+              <select id="reqUrgency">
+                <option value="Critical">Critical (Immediate)</option>
+                <option value="Urgent" selected>Urgent (Within Hours)</option>
+                <option value="Routine">Routine / Scheduled</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="reqUnits">Units Needed</label>
+              <input type="number" id="reqUnits" min="1" max="20" value="1" />
+            </div>
+
+            <div class="field">
+              <label for="reqContact">Callback Phone (Optional)</label>
+              <input type="tel" id="reqContact" placeholder="Enter contact phone number" />
+            </div>
+
+            <div class="field field-full">
+              <label class="checkbox-inline">
+                <input type="checkbox" id="reqIncludeCompatible" checked />
+                <span>Also include medically compatible donor groups (e.g., O- universal donor)</span>
+              </label>
+            </div>
+
+            <div class="field field-full">
+              <label for="reqNotes">Ward / Additional Notes</label>
+              <textarea id="reqNotes" rows="2" placeholder="Ward number, doctor reference, or timing details..."></textarea>
+            </div>
+
+            <div class="field field-full actions-row">
+              <button type="submit" class="btn btn-primary btn-block">
+                Submit Blood Request &amp; Auto-Fetch Nearby
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Auto-Matched Nearby Results -->
+        <div class="matches-column">
+          <div class="card">
+            <div class="matches-header">
+              <div>
+                <span class="card-kicker" id="matchStatusKicker">Live Automatic Area Match</span>
+                <h2 id="matchHeading">Available O+ Donors &amp; Blood Banks</h2>
+              </div>
+              <button type="button" id="refreshMatchesBtn" class="btn btn-outline btn-sm">Refresh</button>
+            </div>
+
+            <div class="results-tabs">
+              <button type="button" class="res-tab active" data-res-tab="donors">
+                Voluntary Donors <span class="count-badge" id="donorMatchCount">0</span>
+              </button>
+              <button type="button" class="res-tab" data-res-tab="banks">
+                Connected Blood Banks <span class="count-badge" id="bankMatchCount">0</span>
+              </button>
+            </div>
+
+            <div id="matchedDonorsPane" class="results-pane active">
+              <div id="matchedDonorsList" class="match-list"></div>
+            </div>
+
+            <div id="matchedBanksPane" class="results-pane">
+              <div id="matchedBanksList" class="match-list"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- TAB 2: VOLUNTARY DONOR SIGN-IN & DIGITAL DONOR CARD              -->
+    <!-- ================================================================ -->
+    <section id="tab-donor" class="tab-panel">
+      <!-- Unauthenticated View -->
+      <div id="donorAuthContainer" class="split-layout">
+        <!-- New Voluntary Donor Registration Card -->
+        <div class="card card-elevated">
+          <div class="card-header">
+            <div>
+              <span class="card-kicker">New Voluntary Donor</span>
+              <h2>Sign Up &amp; Add Donor Information</h2>
+            </div>
+          </div>
+          <form id="donorRegisterForm" class="form-grid">
+            <input type="hidden" id="regLat" />
+            <input type="hidden" id="regLng" />
+
+            <div class="field">
+              <label for="regName">Full Name *</label>
+              <input type="text" id="regName" placeholder="Your full name" required />
+            </div>
+            <div class="field">
+              <label for="regMobile">Mobile Number *</label>
+              <input type="tel" id="regMobile" placeholder="Enter mobile number" required />
+            </div>
+            <div class="field">
+              <label for="regEmail">Email Address *</label>
+              <input type="email" id="regEmail" placeholder="Enter email address" required />
+            </div>
+            <div class="field">
+              <label for="regPassword">Create Password *</label>
+              <input type="password" id="regPassword" minlength="6" placeholder="Min. 6 characters" required />
+            </div>
+
+            <div class="field field-full">
+              <label>Your Blood Group *</label>
+              <div class="bg-selector" id="regBgSelector">
+                {% for bg in blood_groups %}
+                <button type="button" class="bg-pill{% if bg == 'O+' %} active{% endif %}" data-bg="{{ bg }}">{{ bg }}</button>
+                {% endfor %}
+              </div>
+              <input type="hidden" id="regBloodGroup" value="O+" />
+            </div>
+
+            <div class="field field-full">
+              <label for="regLocation">Your Area / City *</label>
+              <div class="input-with-action">
+                <input type="text" id="regLocation" list="knownLocationsList" placeholder="Enter your area / city" required />
+                <button type="button" id="regGpsBtn" class="btn btn-soft btn-sm">Use GPS</button>
+              </div>
+            </div>
+
+            <div class="field field-full">
+              <label>Disease &amp; Health Screening Information *</label>
+              <div class="conditions-grid" id="regConditionsGrid">
+                {% for cond in screening_conditions %}
+                <label class="condition-chip">
+                  <input type="checkbox" value="{{ cond }}" {% if cond == 'None / Healthy' %}checked{% endif %} />
+                  <span>{{ cond }}</span>
+                </label>
+                {% endfor %}
+              </div>
+            </div>
+
+            <div class="field field-full">
+              <label for="regDiseaseNotes">Additional Medical / Disease Notes (Optional)</label>
+              <textarea id="regDiseaseNotes" rows="2" placeholder="Any medications, allergies, or recent illness details..."></textarea>
+            </div>
+
+            <div class="field field-full">
+              <label class="consent-box">
+                <input type="checkbox" id="regConsent" required />
+                <span>
+                  <strong>Voluntary Donation Consent:</strong> I voluntarily agree to donate blood, confirm that the disease &amp; health information above is accurate, and allow nearby patients or hospitals to call my mobile number in emergencies.
+                </span>
+              </label>
+            </div>
+
+            <div class="field field-full">
+              <button type="submit" class="btn btn-primary btn-block">Save Donor Card to Database &amp; Sign In</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card card-elevated">
+          <div class="card-header">
+            <div>
+              <span class="card-kicker">Already Registered?</span>
+              <h2>Returning Donor Sign In</h2>
+            </div>
+          </div>
+          <form id="donorLoginForm" class="form-grid">
+            <div class="field field-full">
+              <label for="loginEmail">Email Address</label>
+              <input type="email" id="loginEmail" placeholder="Enter your email address" required />
+            </div>
+            <div class="field field-full">
+              <label for="loginPassword">Password</label>
+              <input type="password" id="loginPassword" placeholder="Enter your password" required />
+            </div>
+            <div class="field field-full actions-row">
+              <button type="submit" class="btn btn-primary btn-block">Sign In to My Donor Card</button>
+            </div>
+          </form>
+          <p class="hint" style="margin-top:0.9rem;">
+            New volunteer donors can fill out the Donor Card form on the left to create an account and save directly to the connected SQLite database.
+          </p>
+        </div>
+      </div>
+
+      <!-- Authenticated Digital Donor Card + Editor -->
+      <div id="donorProfileContainer" class="split-layout hidden">
+        <div class="donor-id-wrapper">
+          <div class="digital-donor-card" id="digitalDonorCard">
+            <div class="id-card-top">
+              <div>
+                <span class="id-badge">VOLUNTARY DONOR CARD</span>
+                <h3 id="cardDonorName">--</h3>
+                <p id="cardDonorLocation">--</p>
+              </div>
+              <div class="id-blood-drop" id="cardDonorBg">O+</div>
+            </div>
+
+            <div class="id-card-meta">
+              <div>
+                <span class="meta-label">Mobile</span>
+                <strong id="cardDonorMobile">--</strong>
+              </div>
+              <div>
+                <span class="meta-label">Email</span>
+                <strong id="cardDonorEmail">--</strong>
+              </div>
+              <div>
+                <span class="meta-label">Consent</span>
+                <strong id="cardDonorConsent">Verified</strong>
+              </div>
+              <div>
+                <span class="meta-label">Eligibility</span>
+                <strong id="cardDonorEligibility">Eligible</strong>
+              </div>
+            </div>
+
+            <div class="id-card-health">
+              <span class="meta-label">Disease &amp; Health Declaration</span>
+              <p id="cardDonorDisease">None / Healthy</p>
+            </div>
+
+            <div class="id-card-footer">
+              <label class="switch-label">
+                <input type="checkbox" id="cardAvailabilityToggle" checked />
+                <span class="switch-slider"></span>
+                <span id="cardAvailabilityText">Available to Donate</span>
+              </label>
+              <button type="button" id="logoutBtn" class="btn btn-outline btn-sm">Sign Out</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card card-elevated">
+          <div class="card-header">
+            <div>
+              <span class="card-kicker">Keep Your Details Accurate</span>
+              <h2>Update Donor Card</h2>
+            </div>
+          </div>
+          <form id="donorUpdateForm" class="form-grid">
+            <input type="hidden" id="updLat" />
+            <input type="hidden" id="updLng" />
+            <div class="field">
+              <label for="updName">Full Name</label>
+              <input type="text" id="updName" required />
+            </div>
+            <div class="field">
+              <label for="updMobile">Mobile Number</label>
+              <input type="tel" id="updMobile" required />
+            </div>
+            <div class="field field-full">
+              <label>Blood Group</label>
+              <div class="bg-selector" id="updBgSelector">
+                {% for bg in blood_groups %}
+                <button type="button" class="bg-pill" data-bg="{{ bg }}">{{ bg }}</button>
+                {% endfor %}
+              </div>
+              <input type="hidden" id="updBloodGroup" />
+            </div>
+            <div class="field field-full">
+              <label for="updLocation">Area / City</label>
+              <div class="input-with-action">
+                <input type="text" id="updLocation" list="knownLocationsList" required />
+                <button type="button" id="updGpsBtn" class="btn btn-soft btn-sm">Use GPS</button>
+              </div>
+            </div>
+            <div class="field field-full">
+              <label>Disease &amp; Health Screening</label>
+              <div class="conditions-grid" id="updConditionsGrid">
+                {% for cond in screening_conditions %}
+                <label class="condition-chip">
+                  <input type="checkbox" value="{{ cond }}" />
+                  <span>{{ cond }}</span>
+                </label>
+                {% endfor %}
+              </div>
+            </div>
+            <div class="field field-full">
+              <label for="updDiseaseNotes">Medical / Disease Notes</label>
+              <textarea id="updDiseaseNotes" rows="2"></textarea>
+            </div>
+            <div class="field field-full">
+              <label class="consent-box">
+                <input type="checkbox" id="updConsent" />
+                <span>I confirm my voluntary blood donation consent and emergency call availability.</span>
+              </label>
+            </div>
+            <div class="field field-full">
+              <button type="submit" class="btn btn-primary btn-block">Save Donor Card Changes</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- TAB 3: CONNECTED BLOOD BANKS & OPEN REQUESTS FEED                -->
+    <!-- ================================================================ -->
+    <section id="tab-banks" class="tab-panel">
+      <div class="banks-top-grid">
+        <div class="card card-elevated">
+          <div class="card-header">
+            <div>
+              <span class="card-kicker">Hospital &amp; Center Integration</span>
+              <h2>Connect a Blood Bank</h2>
+            </div>
+          </div>
+          <form id="connectBankForm" class="form-grid">
+            <div class="field">
+              <label for="bankName">Blood Bank Name *</label>
+              <input type="text" id="bankName" placeholder="Enter blood bank name" required />
+            </div>
+            <div class="field">
+              <label for="bankPhone">Direct Hotline *</label>
+              <input type="tel" id="bankPhone" placeholder="Enter phone number" required />
+            </div>
+            <div class="field">
+              <label for="bankLocation">Area / City *</label>
+              <input type="text" id="bankLocation" list="knownLocationsList" placeholder="Enter area / city" required />
+            </div>
+            <div class="field">
+              <label for="bankHours">Operating Hours</label>
+              <input type="text" id="bankHours" value="24x7 Open" />
+            </div>
+            <div class="field field-full">
+              <label for="bankAddress">Street Address</label>
+              <input type="text" id="bankAddress" placeholder="Building, Road, Landmark" />
+            </div>
+            <div class="field field-full">
+              <label>Initial Available Blood Units</label>
+              <div class="stock-inputs-grid">
+                {% for bg in blood_groups %}
+                <div class="stock-mini">
+                  <span>{{ bg }}</span>
+                  <input type="number" min="0" value="5" data-bank-bg="{{ bg }}" />
+                </div>
+                {% endfor %}
+              </div>
+            </div>
+            <div class="field field-full">
+              <button type="submit" class="btn btn-primary btn-block">Connect Blood Bank to Network</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <span class="card-kicker">Live Community Board</span>
+              <h2>Open Blood Requests</h2>
+            </div>
+            <button type="button" id="refreshFeedBtn" class="btn btn-outline btn-sm">Refresh</button>
+          </div>
+          <div id="requestsFeedList" class="feed-list"></div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top: 1.5rem;">
+        <div class="card-header">
+          <div>
+            <span class="card-kicker">Live Inventory Network</span>
+            <h2>Connected Blood Banks Directory</h2>
+          </div>
+        </div>
+        <div id="allBanksGrid" class="banks-directory"></div>
+      </div>
+
+      <div class="card" style="margin-top: 1.5rem;">
+        <div class="card-header">
+          <div>
+            <span class="card-kicker">SQLite3 Backend Connection</span>
+            <h2>Connected Database Status &amp; Live Donors Table</h2>
+          </div>
+          <a href="/api/db/export" target="_blank" rel="noopener" class="btn btn-outline btn-sm">View / Export DB JSON</a>
+        </div>
+        <div id="dbConnectionSummary" class="db-summary-grid">Loading database info...</div>
+        <div id="dbDonorsTableWrap" class="db-table-wrap"></div>
+      </div>
+    </section>
+  </main>
+
+  <datalist id="knownLocationsList">
+    {% for loc in known_locations %}
+    <option value="{{ loc }}"></option>
+    {% endfor %}
+  </datalist>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
